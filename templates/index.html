@@ -664,8 +664,12 @@
       opacity: 0;
       transition: opacity 0.15s, background 0.15s, color 0.15s;
       line-height: 1;
+      z-index: 2;
     }
     .card { position: relative; }
+    /* Keep the title/badges clear of the X so it's never covered. */
+    .pf-card .title,
+    .card:has(.btn-expire) .card-top { padding-right: 22px; }
     .card:hover .btn-expire { opacity: 1; }
     .btn-expire:hover { background: #7c2d1233; color: #fca5a5; opacity: 1; }
     body.light .btn-expire:hover { background: #fee2e2; color: #991b1b; }
