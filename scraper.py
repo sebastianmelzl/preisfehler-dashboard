@@ -174,7 +174,7 @@ def fetch_new_deals(limit=50, retries=2):
     for attempt in range(retries + 1):
         try:
             resp = sess.get(
-                f"https://www.mydealz.de/deals-new?_={int(time.time())}",
+                f"https://www.mydealz.de/new?_={int(time.time())}",
                 headers={
                     "Accept": "text/html",
                     "Cache-Control": "no-cache",
@@ -183,7 +183,8 @@ def fetch_new_deals(limit=50, retries=2):
                 timeout=15,
             )
             resp.raise_for_status()
-            deals = _parse_deals(resp.text)[:limit]
+            # /new also lists vouchers — keep deals only.
+            deals = [t for t in _parse_deals(resp.text) if t.get("type") == "Deal"][:limit]
             logger.info("Fetched %d new deals from /new", len(deals))
             return deals, len(deals)
         except Exception as e:
