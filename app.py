@@ -77,10 +77,31 @@ def _normalise(t):
     }
 
 
+# Failed or empty fetches in a row before we warn, per feed. Preisfehler is
+# lower because the scheduler backs off to 20–40 min after 3 bad syncs.
+# In memory only: a restart just starts counting again.
+_FEED_WARN_AFTER = {"Preisfehler": 3, "Neue Deals": 5}
+_feed_streak = dict.fromkeys(_FEED_WARN_AFTER, 0)
+
+
+def _track_feed(feed, count):
+    """Warn once when a feed goes quiet, and once more when it comes back."""
+    threshold = _FEED_WARN_AFTER[feed]
+    if count:
+        if _feed_streak[feed] >= threshold:
+            notifier.notify_scraper_recovered(feed)
+        _feed_streak[feed] = 0
+    else:
+        _feed_streak[feed] += 1
+        if _feed_streak[feed] == threshold:
+            notifier.notify_scraper_warning(feed, threshold)
+
+
 def run_sync():
     if not _sync_lock.acquire(blocking=False):
         logger.info("Sync already running – skipping")
         return
+    deals_raw = None
     try:
         db.set_sync_status(True, message="Lädt Deals…")
         current_seq = db.next_sync_seq()
@@ -94,6 +115,7 @@ def run_sync():
             deals_raw += [t for t in page2_raw if t["threadId"] not in seen]
         except Exception as e:
             logger.warning("Page 2 fetch failed: %s", e)
+        _track_feed("Preisfehler", len(deals_raw))
         normalised = [_normalise(t) for t in deals_raw]
         new_ids, _ = db.upsert_deals(normalised, source="preisfehler", sync_seq=current_seq)
 
@@ -114,9 +136,7 @@ def run_sync():
         if normalised:
             db.reset_empty_sync()
         else:
-            consecutive = db.increment_empty_sync()
-            if consecutive >= 3:
-                notifier.notify_scraper_warning(consecutive)
+            db.increment_empty_sync()
 
         unnotified = db.get_unnotified_deals()
         if unnotified:
@@ -145,8 +165,10 @@ def run_sync():
 
         # General new deals
         visible_new_count = 0
+        new_raw = None
         try:
             new_raw, _ = scraper.fetch_new_deals(limit=20)
+            _track_feed("Neue Deals", len(new_raw))
             new_normalised = [_normalise(t) for t in new_raw]
             new_ids2, spike_deals = db.upsert_deals(new_normalised, source="new", sync_seq=current_seq)
             new_by_id = {d["thread_id"]: d for d in new_normalised}
@@ -161,6 +183,8 @@ def run_sync():
             visible_new_count = db.count_visible_new_this_sync(current_seq)
         except Exception as e:
             logger.warning("New deals fetch failed: %s", e)
+            if new_raw is None:
+                _track_feed("Neue Deals", 0)
 
         # Moderation / expiry re-check. A deal that moderation deactivates
         # drops out of every mydealz listing and its thread URL starts
@@ -222,9 +246,9 @@ def run_sync():
         # A failed fetch (403 / block) counts toward the empty streak so the
         # scheduler backs off instead of hammering a throttled endpoint.
         try:
-            consecutive = db.increment_empty_sync()
-            if consecutive == 3:
-                notifier.notify_scraper_warning(consecutive)
+            db.increment_empty_sync()
+            if deals_raw is None:
+                _track_feed("Preisfehler", 0)
         except Exception:
             pass
     finally:

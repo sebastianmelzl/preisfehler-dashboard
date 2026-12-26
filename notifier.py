@@ -187,13 +187,16 @@ def notify_temperature_spike(deals):
         _send(text, url=url)
 
 
-def notify_scraper_warning(consecutive):
-    text = (
-        f"⚠️ <b>Scraper-Warnung</b>\n\n"
-        f"Die letzten <b>{consecutive} Syncs</b> haben 0 Preisfehler-Deals zurückgegeben.\n"
-        f"Möglicherweise hat mydealz die Seitenstruktur geändert und der Parser funktioniert nicht mehr."
+def notify_scraper_warning(feed, consecutive):
+    _send(
+        f"⚠️ <b>Scraper-Warnung: {feed}</b>\n\n"
+        f"Die letzten <b>{consecutive} Syncs</b> haben keine Deals geliefert.\n"
+        f"Möglicherweise blockt mydealz oder hat die Seite geändert."
     )
-    _send(text)
+
+
+def notify_scraper_recovered(feed):
+    _send(f"✅ <b>{feed}</b>: Es kommen wieder Deals an.")
 
 
 def send_test(token, chat_id):
